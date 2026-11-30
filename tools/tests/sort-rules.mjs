@@ -3,7 +3,7 @@ const code = readFileSync(new URL('../../index.html', import.meta.url),'utf8').m
 function stub(){const f=function(){};return new Proxy(f,{get(t,k){if(k===Symbol.toPrimitive)return()=>0;if(k==='then')return undefined;if(!(k in t)||k==='length'||k==='name')t[k]=stub();return t[k];},apply(){return stub();},set(t,k,v){t[k]=v;return true;}});}
 const ls={getItem:()=>null,setItem(){},removeItem(){}};
 const G=new Function('document','window','setInterval','setTimeout','requestAnimationFrame','localStorage','navigator',code+
- ';return {get S(){return S},RT,step,genItem,recalc,addLoot,sortSweep,upgradeScore,salvReason};')(stub(),stub(),()=>0,()=>0,()=>0,ls,stub());
+ ';return {get S(){return S},RT,step,genItem,recalc,addLoot,sortSweep,upgradeScore,salvReason,mkLegItem};')(stub(),stub(),()=>0,()=>0,()=>0,ls,stub());
 const S=G.S,RT=G.RT;let ok=0,bad=0;
 const T=(name,c)=>{if(c){ok++;}else{bad++;console.log('FAIL',name);}};
 const mk=(slot,ilvl,rar,set)=>{let it;for(let i=0;i<2000;i++){it=G.genItem(ilvl,rar,set);if(it.slot===slot)break;}return it;};
@@ -37,4 +37,13 @@ S.sort.on=false;const wk3=mk('gloves',1,2);S.inv.push(wk3);for(let t=0;t<31;t+=0
 // 8) 등급별 자동 분해는 마지막 (남기기 옵션이면 남음)
 S.sort.weak=false;S.autoSalv=[true,true,true];const g1=mk('ring',50,1);S.sort.keep=[g1.aff[0].k];G.addLoot(g1);T('keep beats grade',S.inv.includes(g1));
 S.sort.keep=[];const g2=mk('ring',50,1);G.addLoot(g2);T('grade salvage',!S.inv.includes(g2));
+// 9) 중복 전설 (기본 켜짐): 같은 전설을 더 높은 레벨로 가지면 분해, 잠금은 보존, 끄면 남김
+S.autoSalv=[false,false,false];S.sort.weakTo=2;S.inv=S.inv.filter(x=>x.leg!=='sk_frost');
+T('legDup default on',S.sort.legDup===true);
+const f1=G.mkLegItem('sk_frost',40);S.inv.push(f1);
+const f2=G.mkLegItem('sk_frost',20);G.addLoot(f2);T('lower dup legend salvaged',!S.inv.includes(f2));
+const f3=G.mkLegItem('sk_frost',60);G.addLoot(f3);T('higher legend kept',S.inv.includes(f3));
+G.sortSweep(true);T('sweep removes lower legend copy',!S.inv.includes(f1)&&S.inv.includes(f3));
+const f4=G.mkLegItem('sk_frost',10);f4.lock=true;G.addLoot(f4);T('locked dup legend kept',S.inv.includes(f4));
+S.sort.legDup=false;const f5=G.mkLegItem('sk_frost',5);G.addLoot(f5);T('legDup off keeps',S.inv.includes(f5));
 console.log(`통과 ${ok} / 실패 ${bad}`);
