@@ -121,6 +121,10 @@ select{font:inherit;font-size:12px;color:var(--text);background:var(--panel2);bo
 .li .t b{color:#f0d49a}
 .li .t p{margin:2px 0 0;font-size:12px;color:var(--dim)}
 .li.locked{opacity:.45}
+.skhead{cursor:pointer;user-select:none}.skhead .caret{display:inline-block;width:13px;color:var(--dim)}
+.sksum{font-size:11px;color:var(--dim);margin-top:2px;display:flex;flex-wrap:wrap;gap:4px 10px}.sk2.open{border-color:#4a3b28}
+.sktab{margin-bottom:6px}
+.lockline{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11.5px;color:#6a5d4c}.lockline b{color:#8a7a63;font-weight:normal}
 .tag{display:inline-block;font-size:10px;padding:0 5px;border:1px solid var(--line2);border-radius:8px;color:var(--dim);margin-left:2px;line-height:15px}
 .brrow{margin-top:6px;border-top:1px dashed #2a221a;padding-top:5px}
 .brrow.lockd{font-size:11px;color:#6a5d4c}
@@ -171,7 +175,7 @@ textarea{width:100%;height:80px;background:#0c0a08;color:var(--text);border:1px 
 <body>
 <div id="app">
   <header>
-    <div class="brand"><h1>잿빛 심연</h1><div class="sub">ASHEN DEPTHS · 자동 전투 파밍 RPG · v0.6.0</div></div>
+    <div class="brand"><h1>잿빛 심연</h1><div class="sub">ASHEN DEPTHS · 자동 전투 파밍 RPG · v0.6.1</div></div>
     <div class="res">
       <div class="lv">Lv <b id="lv">1</b></div>
       <div class="xpbar"><i id="xpf"></i><span id="xpt"></span></div>
@@ -583,7 +587,7 @@ function newState(){return{
 let S=newState();
 const RT={enemies:[],hero:{hp:1,atkT:0,dead:0,anim:0,hit:0},cds:{},cry:0,cryV:0,slowT:0,
   boss:false,bossT:0,spawnT:.6,fx:[],texts:[],log:[],dirty:{},deathStreak:0,winK:0,winT:0,cs:null,tab:'equip',selId:null,flash:0,
-  shake:0,lastKillX:.72,pend:[],recast:[],curP:null,storm:{t:0},clones:[],guard:{red:0,t:0,refl:0},regenB:{t:0,rate:0},wait:{},cryLeech:0,resetNow:null,invF:'all',upCount:0,sortT:0,sortAgg:{n:0,m:0}};
+  shake:0,lastKillX:.72,pend:[],recast:[],curP:null,storm:{t:0},clones:[],guard:{red:0,t:0,refl:0},regenB:{t:0,rate:0},wait:{},cryLeech:0,resetNow:null,invF:'all',skV:'eq',skOpen:null,upCount:0,sortT:0,sortAgg:{n:0,m:0}};
 function dirty(...k){k.forEach(x=>RT.dirty[x]=1);}
 
 function save(){S.last=Date.now();try{localStorage.setItem(SAVE_KEY,JSON.stringify(S));}catch(e){}}
@@ -592,7 +596,7 @@ function load(){
 }
 // 정리 규칙(v0.4.2): on=자동 정리(30초마다 가방에도 적용), weak=지금 장비보다 약하면 분해(weakTo: 2 희귀 이하 / 3 전설까지),
 // dup=중복 세트 조각 분해, keep=이 옵션(접사)이 붙으면 남기기(최대 2개)
-function sortDefault(){return{on:false,weak:false,weakTo:2,dup:false,keep:[],gemMerge:false};}
+function sortDefault(){return{on:false,weak:false,weakTo:2,dup:false,legDup:true,keep:[],gemMerge:false};}
 function applySave(o){
   const d=newState();S=Object.assign(d,o);S.stats=Object.assign(newState().stats,o.stats||{});
   if(!S.setSeen||typeof S.setSeen!=='object')S.setSeen={};
@@ -693,11 +697,14 @@ function tryAutoEquip(it){
 function hasKeepAff(it){const K=S.sort.keep;return K.length>0&&it.aff.some(a=>K.includes(a.k));}
 function setRival(it){for(const x of [...Object.values(S.eq),...S.inv]){if(!x||x===it||x.set!==it.set||x.slot!==it.slot)continue;
   if(x.ilvl>it.ilvl||(x.ilvl===it.ilvl&&(Object.values(S.eq).includes(x)||x.id<it.id)))return x;}return null;}
+function legRival(it){for(const x of [...Object.values(S.eq),...S.inv]){if(!x||x===it||!x.leg||x.leg!==it.leg)continue;
+  if(x.ilvl>it.ilvl||(x.ilvl===it.ilvl&&(Object.values(S.eq).includes(x)||x.id<it.id)))return x;}return null;}
 function salvReason(it,o){ // o.pickup: 주울 때(등급별 자동 분해 포함), o.fresh: 도감에 처음 들어온 조각
   if(it.lock||hasKeepAff(it))return null;
   if(it.set&&o.fresh)return null;
   const R=S.sort;
   if(R.dup&&it.set&&setRival(it))return 'dup';
+  if(R.legDup&&it.leg&&it.rarity===3&&legRival(it))return 'legdup';
   if(R.weak&&!it.set&&RT.cs&&it.rarity<=(o.pickup?R.weakTo:2)&&upgradeScore(it)<1)return 'weak';
   if(o.pickup&&it.rarity<3&&S.autoSalv[it.rarity])return 'grade';
   return null;
@@ -705,7 +712,7 @@ function salvReason(it,o){ // o.pickup: 주울 때(등급별 자동 분해 포�
 // 가방 정리: 잠금·전설·남기기·세트 첫 조각은 손대지 않음 (전설은 「전설까지」여도 주울 때만 판정)
 function sortSweep(manual){
   let n=0,m=0;const keep=[];
-  for(const it of S.inv){const r=it.rarity===3?null:salvReason(it,{pickup:false});if(r){n++;m+=salvVal(it);}else keep.push(it);}
+  for(const it of S.inv){const r=salvReason(it,{pickup:false});if(it.rarity===3&&r!=='legdup'){keep.push(it);continue;}if(r){n++;m+=salvVal(it);}else keep.push(it);}
   S.inv=keep;S.stones+=m;
   if(manual)toast(n?`정리: ${n}개 분해 · ◆${fmt(m)}`:'정리할 장비가 없습니다',1);else{RT.sortAgg.n+=n;RT.sortAgg.m+=m;}
   if(n)dirty('equip','header','tabs');return n;
@@ -1319,10 +1326,11 @@ function sortBoxHTML(){const R=S.sort;
     <div class="rl"><label><input type="checkbox" data-act="sr" data-k="weak" ${R.weak?'checked':''}> 지금 장비보다 약하면 분해</label>
       <select data-act="swt"><option value="2" ${R.weakTo===2?'selected':''}>희귀 이하만</option><option value="3" ${R.weakTo===3?'selected':''}>전설까지</option></select></div>
     <div class="rl"><label><input type="checkbox" data-act="sr" data-k="dup" ${R.dup?'checked':''}> 중복 세트 조각 분해</label><small>같은 세트·부위를 더 높은 레벨로 가지면</small></div>
+    <div class="rl"><label><input type="checkbox" data-act="sr" data-k="legDup" ${R.legDup?'checked':''}> 중복 전설 분해</label><small>같은 전설을 더 높은 레벨로 가지면 (장착 중 포함)</small></div>
     <div class="rl"><span>이 옵션이 붙으면 남기기</span><span>${opt(0)} ${opt(1)}</span></div>
     <div class="rl"><label><input type="checkbox" data-act="sr" data-k="on" ${R.on?'checked':''}> <b>자동 정리</b> — 30초마다 가방에도 적용</label></div>
     <div class="rl"><label><input type="checkbox" data-act="sr" data-k="gemMerge" ${R.gemMerge?'checked':''}> 보조 젬 자동 합성</label><small>안 끼운 같은 젬·등급 3개 → 상위 등급</small></div>
-    <p class="note" style="margin:2px 0 0">우선순위: 잠금 &gt; 남기기 옵션 &gt; 도감 새 조각 &gt; 분해 규칙 &gt; 등급별 분해. 가방 정리는 잠금·전설·남기기·세트 첫 조각을 건드리지 않습니다. 「약하면」 비교에는 전설 고유 효과가 들어가지 않습니다.</p>
+    <p class="note" style="margin:2px 0 0">우선순위: 잠금 &gt; 남기기 옵션 &gt; 도감 새 조각 &gt; 분해 규칙 &gt; 등급별 분해. 가방 정리는 잠금·남기기·세트 첫 조각을 건드리지 않고, 전설은 「중복 전설」일 때만 분해합니다. 「약하면」 비교에는 전설 고유 효과가 들어가지 않습니다.</p>
   </div>`;}
 function legDexHTML(){const ks=Object.keys(LEG);const sk=ks.filter(k=>LEG[k].sk).sort((a,b)=>SKMAP[LEG[a].sk].lv-SKMAP[LEG[b].sk].lv),gen=ks.filter(k=>!LEG[k].sk);
   const row=k=>{const L=LEG[k],got=S.legSeen[k];return `<div class="dexrow" style="border-left:3px solid ${got?'#ff8a3d':'#3a2f24'}"><b class="${got?'c3':''}" style="${got?'':'color:#6a5d4c'}">${got?'✓ ':''}${L.n}</b> <span class="wh">${L.sk?`「${SKMAP[L.sk].n}」${L.br?' 갈래':''} 전용 · ${SLOTMAP[L.slot].n}`:'일반 전설 · 아무 부위'}</span><div class="wh">${L.d}</div></div>`;};
@@ -1401,31 +1409,41 @@ function renderPanel(){
     </div>`;
     if(C.legs.size)h+=`<div class="legs">전설 효과: ${[...C.legs].map(k=>LEG[k].n).join(' · ')}</div>`;
     for(const id in C.sets)h+=setBoxHTML(id,C.sets[id]);
-    const F=RT.invF,shown=S.inv.filter(it=>F==='all'||(F==='up'?upgradeScore(it)>1.01:F==='set'?it.set:it.slot===F));
+    const F=RT.invF,shown=S.inv.filter(it=>F==='all'||(F==='up'?upgradeScore(it)>1.01:F==='set'?it.set:F==='leg'?it.rarity===3:it.slot===F));
     h+=`<h3>가방 <span class="r"><span class="${S.inv.length>=INV_MAX-4?'full':''}">${S.inv.length} / ${INV_MAX}</span> · ▲ 현재보다 강함</span></h3>
       <div class="row"><button data-act="sort">정렬</button><button class="pri" data-act="bestall" ${RT.upCount?'':'disabled'}>▲ 최선 장비 한 번에 장착</button></div>
       <div class="row"><small>일괄 분해(잠금 제외):</small>
-      <button data-act="bulk" data-r="0">일반</button><button data-act="bulk" data-r="1">마법</button><button data-act="bulk" data-r="2">희귀</button><button data-act="bulkdown">▲ 없는 것 전부</button><button data-act="sortnow" title="정리 규칙(기록·설정 탭)대로 가방을 정리">규칙대로 정리</button><button data-act="setdup" title="세트·부위마다 가장 높은 레벨 하나만 남기고 분해">중복 세트 조각</button></div>
-      <div class="filt">${[['all','전체'],['up','▲만'],['set','세트'],...SLOTS.map(s=>[s.id,s.n])].map(([k,n])=>`<button data-act="invf" data-f="${k}" class="${F===k?'on':''}">${n}${k==='up'&&RT.upCount?' '+RT.upCount:''}</button>`).join('')}</div>
+      <button data-act="bulk" data-r="0">일반</button><button data-act="bulk" data-r="1">마법</button><button data-act="bulk" data-r="2">희귀</button><button data-act="bulkdown">▲ 없는 것 전부</button><button data-act="sortnow" title="정리 규칙(기록·설정 탭)대로 가방을 정리">규칙대로 정리</button><button data-act="setdup" title="세트·부위마다 가장 높은 레벨 하나만 남기고 분해">중복 세트 조각</button><button data-act="legdup" title="같은 전설은 가장 높은 레벨 하나만 남기고 분해(잠금 제외)">중복 전설</button></div>
+      <div class="filt">${[['all','전체'],['up','▲만'],['leg','전설'],['set','세트'],...SLOTS.map(s=>[s.id,s.n])].map(([k,n])=>`<button data-act="invf" data-f="${k}" class="${F===k?'on':''}">${n}${k==='up'&&RT.upCount?' '+RT.upCount:''}</button>`).join('')}</div>
       <div class="invgrid">`;
     if(F==='all')for(let i=0;i<INV_MAX;i++){const it=S.inv[i];h+=it?cardHTML(it,true):'<div class="card empty"></div>';}
     else{for(const it of shown)h+=cardHTML(it,true);if(!shown.length)h+='<div class="note" style="grid-column:1/-1">해당하는 장비가 없습니다.</div>';}
     h+='</div>';P.innerHTML=h;
   }else if(RT.tab==='skills'){
-    let h=gemBagHTML()+`<h3>스킬 <span class="r">전투 중 자동 시전 · 장착 칸 ${slotCount()}개${slotCount()<MAX_SLOTS?` (Lv ${slotCount()===3?20:40}에 하나 더)`:''}</span></h3><div class="list">`;
-    const order=SKILLS.slice().sort((a,b)=>(S.slots.includes(b.id)-S.slots.includes(a.id))||((!!S.skills[b.id])-(!!S.skills[a.id]))||a.lv-b.lv);
-    for(const sk of order){const L=S.skills[sk.id];const tags=sk.tags.map(t=>`<span class="tag">${TAGN[t]}</span>`).join('');
-      if(!L){h+=`<div class="li locked"><div class="t"><b>${sk.n}</b> <small>Lv ${sk.lv}에 습득</small> ${tags}<p>${sk.d(skP(sk.id))}</p></div></div>`;continue;}
-      const P=skP(sk.id),cost=Math.ceil(40*Math.pow(1.45,L-1));
+    const V=RT.skV,known=SKILLS.filter(sk=>S.skills[sk.id]),eqd=S.slots.filter(Boolean).length,pend=sk=>{const L=S.skills[sk.id],ch=S.br[sk.id]||[];return !!(L&&sk.br&&sk.br.some((t,i)=>L>=BR_LV[i]&&!ch[i]));};
+    let h=`<div class="filt sktab">${[['eq',`장착 ${eqd}`],['all',`전체 ${known.length}/${SKILLS.length}`],['gem',`보조 젬 ${S.gems.length}`]].map(([k,n])=>`<button data-act="skv" data-v="${k}" class="${V===k?'on':''}">${n}${k==='all'&&known.some(sk=>!S.slots.includes(sk.id)&&pend(sk))?' <b class="new">●</b>':''}</button>`).join('')}</div>`;
+    if(V==='gem'){P.innerHTML=h+gemBagHTML()+'<p class="note">젬은 스킬을 펼친 뒤 「＋ 젬 끼우기」로 끼워요. 안 끼운 같은 젬·등급 3개를 합성하면 한 등급 올라가요.</p>';return;}
+    h+=`<h3>스킬 <span class="r">장착 칸 ${slotCount()}개${slotCount()<MAX_SLOTS?` (Lv ${slotCount()===3?20:40}에 하나 더)`:''} · 눌러서 펼치기</span></h3><div class="list">`;
+    let list=V==='eq'?S.slots.filter(Boolean).map(id=>SKMAP[id]):known.slice().sort((a,b)=>(S.slots.includes(b.id)-S.slots.includes(a.id))||a.lv-b.lv);
+    if(V==='eq'&&!list.length)h+='<div class="note">장착한 스킬이 없어요. 「전체」에서 번호를 눌러 장착하세요.</div>';
+    for(const sk of list){const L=S.skills[sk.id],P=skP(sk.id),cost=Math.ceil(40*Math.pow(1.45,L-1)),open=RT.skOpen===sk.id,pd=pend(sk);
+      const tags=sk.tags.map(t=>`<span class="tag">${TAGN[t]}</span>`).join('');
       let sb='<div class="slotbtns">';for(let i=0;i<slotCount();i++)sb+=`<button data-act="slot" data-i="${i}" data-id="${sk.id}" class="${S.slots[i]===sk.id?'on':''}">${i+1}</button>`;sb+='</div>';
-      let br='';const ch=S.br[sk.id]||[];
-      (sk.br||[]).forEach((tier,ti)=>{const need=BR_LV[ti];
-        if(L<need){if(ti===0||L>=BR_LV[ti-1])br+=`<div class="brrow lockd">Lv ${need}에 갈래 ${ti+1} 열림 (${tier.map(o=>o.n).join(' / ')})</div>`;return;}
-        const cur=ch[ti];
-        br+=`<div class="brrow"><span class="brlv">갈래 ${ti+1}${cur?'':' <b class="new">선택</b>'}</span><div class="brops">${tier.map(o=>`<button data-act="br" data-id="${sk.id}" data-t="${ti}" data-o="${o.id}" class="bro${cur===o.id?' on':''}" ${cur&&cur!==o.id&&S.stones<brCost(ti)?'disabled':''}><b>${o.n}</b><small>${o.d}</small></button>`).join('')}</div>${cur?`<small class="brc">바꾸기: ◆${brCost(ti)}</small>`:''}</div>`;});
-      h+=`<div class="li sk2"><div class="t"><b>${sk.n}</b> <small class="pips">Lv ${L}</small> <small style="color:var(--dim)">· ${skillCd(sk.id).toFixed(1)}초</small> ${tags}<p>${sk.d(P)}</p>
-        <div class="row" style="margin:6px 0 0"><button data-act="skup" data-id="${sk.id}" ${S.gold<cost||L>=30?'disabled':''}>강화 <span class="g">●</span> ${fmt(cost)}</button>${sb}</div>${sockHTML(sk,L)}${br}</div></div>`;}
-    P.innerHTML=h+'</div><p class="note">같은 번호를 다시 누르면 그 칸에서 해제됩니다. 갈래는 스킬 레벨 5·15·30에 열리고, 처음 고를 때는 무료, 바꿀 때는 마력석이 듭니다. 스킬은 알아서 때를 봐서 씁니다(회복은 생명력이 낮을 때, 처형은 약한 적이나 보스에게, 광역은 거의 죽은 적 하나에는 아껴 둠).</p>';
+      const ch=S.br[sk.id]||[],brSum=(sk.br||[]).map((t,i)=>{const o=t.find(x=>x.id===ch[i]);return o?o.n:null;}).filter(Boolean),gm=(S.sock[sk.id]||[]).map(u=>u&&gemById(u)).filter(Boolean);
+      const leg=[...((RT.cs&&RT.cs.legs)||[])].find(k=>LEG[k].sk===sk.id);
+      h+=`<div class="li sk2${open?' open':''}"><div class="t"><div class="skhead" data-act="skopen" data-id="${sk.id}"><span class="caret">${open?'▾':'▸'}</span><b>${sk.n}</b> <small class="pips">Lv ${L}</small> <small style="color:var(--dim)">· ${skillCd(sk.id).toFixed(1)}초</small> ${tags}${pd?' <b class="new">갈래 선택</b>':''}</div>
+        ${open?'':`<div class="sksum">${brSum.length?`<span>갈래 ${brSum.join(' · ')}</span>`:''}${gm.length?`<span>젬 ${gm.map(x=>`<b style="color:${GEM_RCOL[x.r]}">${GEMMAP[x.g].n}</b>`).join(' ')}</span>`:''}${leg?`<span class="c3">${LEG[leg].n}</span>`:''}</div>`}
+        <div class="row" style="margin:5px 0 0"><button data-act="skup" data-id="${sk.id}" ${S.gold<cost||L>=30?'disabled':''}>강화 <span class="g">●</span> ${fmt(cost)}</button>${sb}</div>`;
+      if(open){h+=`<p>${sk.d(P)}</p>${sockHTML(sk,L)}`;
+        (sk.br||[]).forEach((tier,ti)=>{const need=BR_LV[ti];
+          if(L<need){if(ti===0||L>=BR_LV[ti-1])h+=`<div class="brrow lockd">Lv ${need}에 갈래 ${ti+1} 열림 (${tier.map(o=>o.n).join(' / ')})</div>`;return;}
+          const cur=ch[ti];
+          h+=`<div class="brrow"><span class="brlv">갈래 ${ti+1}${cur?'':' <b class="new">선택</b>'}</span><div class="brops">${tier.map(o=>`<button data-act="br" data-id="${sk.id}" data-t="${ti}" data-o="${o.id}" class="bro${cur===o.id?' on':''}" ${cur&&cur!==o.id&&S.stones<brCost(ti)?'disabled':''}><b>${o.n}</b><small>${o.d}</small></button>`).join('')}</div>${cur?`<small class="brc">바꾸기: ◆${brCost(ti)}</small>`:''}</div>`;});}
+      h+='</div></div>';}
+    h+='</div>';
+    if(V==='all'){const lk=SKILLS.filter(sk=>!S.skills[sk.id]).sort((a,b)=>a.lv-b.lv);
+      if(lk.length)h+=`<h3>아직 못 배운 스킬 <span class="r">${lk.length}개</span></h3><div class="lockline">${lk.map(sk=>`<span>Lv ${sk.lv} <b>${sk.n}</b></span>`).join('')}</div>`;}
+    P.innerHTML=h+'<p class="note">같은 번호를 다시 누르면 그 칸에서 해제됩니다. 갈래는 스킬 레벨 5·15·30에 열리고, 처음 고를 때는 무료, 바꿀 때는 마력석이 듭니다. 스킬은 알아서 때를 봐서 씁니다.</p>';
   }else if(RT.tab==='talents'){
     const left=tpLeft();const rc=50*S.lvl;
     let h=`<h3>특성 <span class="r">남은 포인트 <b style="color:#ffe3a6">${left}</b></span></h3><div class="list">`;
@@ -1519,12 +1537,17 @@ function panelAct(act,el){
   else if(act==='skup'){const id=el.dataset.id,L=S.skills[id],c=Math.ceil(40*Math.pow(1.45,L-1));if(S.gold>=c&&L<30){S.gold-=c;S.skills[id]++;dirty('skills','header','skillbar','tabs');}}
   else if(act==='tal'||act==='tal5'){const T=TALENTS.find(t=>t.id===el.dataset.id);let n=act==='tal5'?5:1;while(n-->0&&tpLeft()>0&&(S.tal[T.id]||0)<T.max)S.tal[T.id]=(S.tal[T.id]||0)+1;recalc();dirty('talents','tabs');}
   else if(act==='talreset'){const c=50*S.lvl;if(S.gold>=c){S.gold-=c;S.tal={};recalc();dirty('talents','tabs','header');}}
+  else if(act==='skv'){RT.skV=el.dataset.v;dirty('skills');}
+  else if(act==='skopen'){RT.skOpen=RT.skOpen===el.dataset.id?null:el.dataset.id;dirty('skills');}
   else if(act==='invf'){RT.invF=el.dataset.f;dirty('equip');}
   else if(act==='bestall'){let n=0;for(let pass=0;pass<14;pass++){let best=null,bs=1.01;for(const it of S.inv){const v=upgradeScore(it);if(v>bs){bs=v;best=it;}}
       if(!best)break;S.inv.splice(S.inv.indexOf(best),1);const old=S.eq[best.slot];S.eq[best.slot]=best;if(old)S.inv.push(old);recalc();n++;}
     if(n)toast(`${n}개 장착`,1);dirty('equip','tabs');}
   else if(act==='sortnow'){sortSweep(true);}
   else if(act==='install'){if(installEvt){installEvt.prompt();installEvt.userChoice.finally(()=>{installEvt=null;dirty('settings');});}}
+  else if(act==='legdup'){let n=0,v=0;const out=[];for(const it of S.inv)if(it.leg&&it.rarity===3&&!it.lock&&legRival(it))out.push(it);
+    S.inv=S.inv.filter(it=>!out.includes(it));for(const it of out){n++;v+=salvVal(it);}S.stones+=v;
+    toast(n?`중복 전설 ${n}개 분해 · ◆${fmt(v)}`:'중복된 전설이 없습니다',1);dirty('equip','header','tabs');}
   else if(act==='setdup'){const eqIl={},best={},K=it=>it.set+'/'+it.slot;
     for(const it of Object.values(S.eq))if(it&&it.set)eqIl[K(it)]=it.ilvl;
     for(const it of S.inv)if(it.set&&(!best[K(it)]||it.ilvl>best[K(it)].ilvl))best[K(it)]=it;
@@ -1542,7 +1565,7 @@ document.addEventListener('click',e=>{
   const card=e.target.closest('.card[data-id]');if(card&&!e.target.closest('#modal')){openItem(+card.dataset.id);return;}
   const mb=e.target.closest('#modal [data-act]');if(mb){modalAct(mb.dataset.act,mb);return;}
   if(e.target.id==='modal'){closeModal();return;}
-  const pb=e.target.closest('#panel [data-act]');if(pb&&pb.tagName==='BUTTON'){panelAct(pb.dataset.act,pb);return;}
+  const pb=e.target.closest('#panel [data-act]');if(pb&&(pb.tagName==='BUTTON'||pb.classList.contains('skhead'))){panelAct(pb.dataset.act,pb);return;}
   const tb=e.target.closest('#tabs button');if(tb){RT.tab=tb.dataset.tab;dirty('tabs','panel');return;}
 });
 document.addEventListener('change',e=>{const a=e.target.dataset&&e.target.dataset.act;if(a==='as'){S.autoSalv[+e.target.dataset.r]=e.target.checked;}
