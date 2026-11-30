@@ -9,6 +9,7 @@ import { dirname, join } from 'node:path';
 const here = dirname(fileURLToPath(import.meta.url));
 const html = readFileSync(join(here, '..', 'index.html'), 'utf8');
 let code = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+if (process.env.NOEV) code = code.replace('const EV_ON=1,', 'const EV_ON=0,');
 // 성장 곡선 실험용: WM=1.8 IG=1.085 WD=1 로 바꿔 돌려 볼 수 있음
 for (const [env, name] of [['WM', 'WALL_M'], ['IG', 'ITEM_G'], ['WD', 'WALL_D'], ['WDR', 'WALL_DR'], ['WDM', 'WALL_DMIN']]) if (process.env[env]) code = code.replace(/const WALL_M=[^;]*;/, l => l.replace(new RegExp('\\b' + name + '=[0-9.]+'), name + '=' + process.env[env]));
 
@@ -162,7 +163,7 @@ function run(mode, seed) {
     const ms = G.S.maxStage; if (ms > 10 && (ms - 1) % 10 === 0 && gates[ms - 1] === undefined) gates[ms - 1] = t / 60;
   }
   const S = G.S, C = G.RT.cs;
-  return { G, gates, probes, gateBest: S.gate ? Math.round(S.gate.best * 100) : null, maxStage: S.maxStage, lvl: S.lvl, marks, deaths: S.stats.deaths, sets: S.stats.sets, legends: S.stats.legends,
+  return { G, ev: S.ev ? JSON.stringify(Object.fromEntries(Object.entries(S.ev).map(([k, v]) => [k, v.won + '/' + v.met]))) : '', gems: S.stats.gems || 0, gates, probes, gateBest: S.gate ? Math.round(S.gate.best * 100) : null, maxStage: S.maxStage, lvl: S.lvl, marks, deaths: S.stats.deaths, sets: S.stats.sets, legends: S.stats.legends,
     eqSets: G.setCounts ? G.setCounts(S.eq) : {}, dps: C.dps, ehp: C.ehp };
 }
 
@@ -174,6 +175,7 @@ for (const mode of MODES) {
   out[mode] = rs;
   const ms = Object.keys(rs[0].marks).map(m => `${m}분 ${avg(rs.map(r => r.marks[m])).toFixed(1)}`).join(' · ');
   console.log(`[${{ none: '장비 없음', gear: '장비 착용(세트 끔)', set: '세트 착용' }[mode]}] 최고 스테이지 ${rs.map(r => r.maxStage).join('/')} (평균 ${avg(rs.map(r => r.maxStage)).toFixed(1)}) · ${ms} · Lv ${avg(rs.map(r => r.lvl)).toFixed(1)} · 사망 ${avg(rs.map(r => r.deaths)).toFixed(1)}`);
+  console.log(`   전설 ${avg(rs.map(r => r.legends)).toFixed(1)} · 세트 ${avg(rs.map(r => r.sets)).toFixed(1)} · 젬 ${avg(rs.map(r => r.gems)).toFixed(1)} · 이벤트(성공/만남) ${rs.map(r => r.ev).join(' ')}`);
   if (process.env.PROBE) console.log(`   보스 여유(최고/잡을 수 있는 보스): ${rs.map(r => r.probes.join(' ')).join(' | ')}`);
   console.log(`   관문 돌파(분) [마지막 관문 돌파율 ${rs.map(r => r.gateBest + '%').join('/')}]: ${rs.map(r => Object.entries(r.gates).map(([g, m]) => g + '→' + m.toFixed(1)).join(' ')).join(' | ')}`);
   if (mode === 'set') for (const r of rs) console.log(`   세트 드롭 ${r.sets}개, 착용 세트 ${JSON.stringify(r.eqSets)}`);
