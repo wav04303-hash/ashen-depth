@@ -10,7 +10,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const html = readFileSync(join(here, '..', 'index.html'), 'utf8');
 let code = html.match(/<script>([\s\S]*?)<\/script>/)[1];
 // 성장 곡선 실험용: WM=1.8 IG=1.085 WD=1 로 바꿔 돌려 볼 수 있음
-for (const [env, name] of [['WM', 'WALL_M'], ['IG', 'ITEM_G'], ['WD', 'WALL_D']]) if (process.env[env]) code = code.replace(/const WALL_M=[^;]*;/, l => l.replace(new RegExp('\\b' + name + '=[0-9.]+'), name + '=' + process.env[env]));
+for (const [env, name] of [['WM', 'WALL_M'], ['IG', 'ITEM_G'], ['WD', 'WALL_D'], ['WDR', 'WALL_DR'], ['WDM', 'WALL_DMIN']]) if (process.env[env]) code = code.replace(/const WALL_M=[^;]*;/, l => l.replace(new RegExp('\\b' + name + '=[0-9.]+'), name + '=' + process.env[env]));
 
 const MINUTES = +(process.argv[2] || 30);
 const SEEDS = +(process.argv[3] || 3);
@@ -162,7 +162,7 @@ function run(mode, seed) {
     const ms = G.S.maxStage; if (ms > 10 && (ms - 1) % 10 === 0 && gates[ms - 1] === undefined) gates[ms - 1] = t / 60;
   }
   const S = G.S, C = G.RT.cs;
-  return { G, gates, probes, maxStage: S.maxStage, lvl: S.lvl, marks, deaths: S.stats.deaths, sets: S.stats.sets, legends: S.stats.legends,
+  return { G, gates, probes, gateBest: S.gate ? Math.round(S.gate.best * 100) : null, maxStage: S.maxStage, lvl: S.lvl, marks, deaths: S.stats.deaths, sets: S.stats.sets, legends: S.stats.legends,
     eqSets: G.setCounts ? G.setCounts(S.eq) : {}, dps: C.dps, ehp: C.ehp };
 }
 
@@ -175,7 +175,7 @@ for (const mode of MODES) {
   const ms = Object.keys(rs[0].marks).map(m => `${m}분 ${avg(rs.map(r => r.marks[m])).toFixed(1)}`).join(' · ');
   console.log(`[${{ none: '장비 없음', gear: '장비 착용(세트 끔)', set: '세트 착용' }[mode]}] 최고 스테이지 ${rs.map(r => r.maxStage).join('/')} (평균 ${avg(rs.map(r => r.maxStage)).toFixed(1)}) · ${ms} · Lv ${avg(rs.map(r => r.lvl)).toFixed(1)} · 사망 ${avg(rs.map(r => r.deaths)).toFixed(1)}`);
   if (process.env.PROBE) console.log(`   보스 여유(최고/잡을 수 있는 보스): ${rs.map(r => r.probes.join(' ')).join(' | ')}`);
-  console.log(`   관문 돌파(분): ${rs.map(r => Object.entries(r.gates).map(([g, m]) => g + '→' + m.toFixed(1)).join(' ')).join(' | ')}`);
+  console.log(`   관문 돌파(분) [마지막 관문 돌파율 ${rs.map(r => r.gateBest + '%').join('/')}]: ${rs.map(r => Object.entries(r.gates).map(([g, m]) => g + '→' + m.toFixed(1)).join(' ')).join(' | ')}`);
   if (mode === 'set') for (const r of rs) console.log(`   세트 드롭 ${r.sets}개, 착용 세트 ${JSON.stringify(r.eqSets)}`);
 }
 
@@ -244,8 +244,8 @@ if (G0ok()) {
 
 // 관문 측정 (v0.7): 벽은 지역 끝 관문 보스라서, 같은 레벨 조각 4개로 갈아입고 다음 관문 보스를 제한 시간 동안 때려 깎은 비율을 잰다.
 if (G0ok() && out.gear[0].G.bossStat) {
-  const G = out.gear[0].G, S = G.S, RT = G.RT, gate = Math.ceil(S.maxStage / 10) * 10, keep = { eq: S.eq, stage: S.stage, max: S.maxStage, auto: S.autoPush, lvl: S.lvl, xp: S.xp, gold: S.gold };
-  const N = +(process.env.GATEN || 15), il = Math.min(gate, S.maxStage + 1);
+  const G = out.gear[0].G, S = G.S, RT = G.RT; let gate = Math.ceil(S.maxStage / 10) * 10; const keep = { eq: S.eq, stage: S.stage, max: S.maxStage, auto: S.autoPush, lvl: S.lvl, xp: S.xp, gold: S.gold };
+  const N = +(process.env.GATEN || 15); let il = Math.min(gate, S.maxStage + 1);
   const mkEq = (id, asSet) => { const eq = Object.assign({}, keep.eq);
     for (const part of (id ? G.SETS[id].parts : ['weapon', 'chest', 'gloves', 'boots']).slice(0, 4)) {
       let it; for (let k = 0; k < 500; k++) { it = id && asSet ? G.genItem(il, 4, id) : G.genItem(il, 2); if (it.slot === part) break; }
@@ -259,8 +259,9 @@ if (G0ok() && out.gear[0].G.bossStat) {
     Object.assign(S, { lvl: keep.lvl, xp: keep.xp, gold: keep.gold }); return f; };
   const avgF = (id, asSet) => { let s = 0; for (let i = 0; i < N; i++) s += fightGate(mkEq(id, asSet)); return s / N; };
   console.log(`\n[관문 측정] 관문 ${gate}(최고 기록 ${keep.max}) 보스를 제한 시간 동안 때려 깎은 비율(잡으면 제한 시간÷걸린 시간, 100% 넘음), 아이템 레벨 ${il} 조각 4개, ${N}번 평균`);
-  const base = avgF(null, false); console.log(`  희귀 4개(기준): ${(base * 100).toFixed(0)}%`);
-  for (const id in G.SETS) { const r = avgF(id, true); console.log(`  ${G.SETS[id].n} 4세트: ${(r * 100).toFixed(0)}% (기준 대비 ×${(r / base).toFixed(2)})`); }
+  let base = avgF(null, false);
+  console.log(`  관문 ${gate}, 아이템 레벨 ${il} — 희귀 4개(기준): ${(base * 100).toFixed(0)}%`);
+  for (const id in G.SETS) { const b = avgF(id, false), r = avgF(id, true); console.log(`  ${G.SETS[id].n} 4세트: ${(r * 100).toFixed(0)}% vs 같은 부위 희귀 ${(b * 100).toFixed(0)}% (×${(r / b).toFixed(2)})`); }
   // 장착 스킬의 전용 전설 하나를 같은 부위 희귀 대신 입었을 때
   for (const sk of S.slots.filter(Boolean)) { const lid = Object.keys(G.LEG).find(k => G.LEG[k].sk === sk && !G.LEG[k].br); if (!lid) continue;
     let a = 0, b = 0; for (let i = 0; i < N; i++) { const L = G.mkLegItem(lid, il); let R; for (let k = 0; k < 500; k++) { R = G.genItem(il, 2); if (R.slot === L.slot) break; }
